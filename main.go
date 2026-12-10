@@ -137,7 +137,11 @@ func printReport(w io.Writer, report analyzer.AnalysisReport, rates []float64, h
 	} else {
 		fmt.Fprintf(w, "Кількість котирувань: %d (випадкова генерація)\n", report.Count)
 	}
-	fmt.Fprintln(w, "Згенеровані значення:", formatRates(rates))
+	items := buildQuoteItems(fmt.Sprint(report.Pair), rates)
+	fmt.Fprintln(w, "Згенеровані значення:")
+	for _, item := range items {
+		fmt.Fprintln(w, " ", formatQuoteItem(item))
+	}
 	fmt.Fprintf(w, "Мінімум: %.3f\n", report.Min)
 	fmt.Fprintf(w, "Максимум: %.3f\n", report.Max)
 	fmt.Fprintf(w, "Сума: %.3f\n", report.Sum)
@@ -185,4 +189,27 @@ func printAnalyzeUsage(w io.Writer) {
 	fmt.Fprintln(w, "  --count     Кількість значень для генерації від 5 до 100 (обов'язковий)")
 	fmt.Fprintln(w, "  --subject   Назва валютної пари, наприклад EUR/USD (обов'язковий)")
 	fmt.Fprintln(w, "  --seed      Ціле число int64 для відтворюваної генерації (необов'язковий)")
+}
+
+// 1. Спеціальна структура для виводу: назва елемента та сам курс
+type QuoteItem struct {
+	Name string
+	Rate float64
+}
+
+// 2. Функція, яка перетворює масив чисел у масив об'єктів QuoteItem
+func buildQuoteItems(subject string, values []float64) []QuoteItem {
+	items := make([]QuoteItem, 0, len(values))
+	for i, val := range values {
+		items = append(items, QuoteItem{
+			Name: fmt.Sprintf("%s #%d", subject, i+1),
+			Rate: val,
+		})
+	}
+	return items
+}
+
+// 3. Функція, яка отримує один об'єкт QuoteItem і перетворює його в рядок
+func formatQuoteItem(item QuoteItem) string {
+	return fmt.Sprintf("%s: %.4f", item.Name, item.Rate)
 }
