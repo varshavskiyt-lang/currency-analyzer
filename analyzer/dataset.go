@@ -1,4 +1,4 @@
-package main
+package analyzer
 
 import (
 	"bytes"
@@ -8,8 +8,6 @@ import (
 	"io"
 	"strings"
 	"time"
-
-	"github.com/varshavskiyt-lang/currency-analyzer/analyzer"
 )
 
 const (
@@ -91,45 +89,45 @@ func LoadDataset(r io.Reader) (DatasetFile, error) {
 	return ds, nil
 }
 
-// ValidateAndAnalyze перевіряє предметні обмеження завантаженого набору та виконує повторний аналіз через пакет analyzer.
-func ValidateAndAnalyze(ds DatasetFile) (analyzer.QuoteSeries, analyzer.AnalysisReport, time.Time, error) {
+// ValidateAndAnalyze перевіряє предметні обмеження завантаженого набору та виконує повторний аналіз через пакет 
+func ValidateAndAnalyze(ds DatasetFile) (QuoteSeries, AnalysisReport, time.Time, error) {
 	if ds.SchemaVersion != CurrentSchemaVersion {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, fmt.Errorf(
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, fmt.Errorf(
 			"непідтримувана версія схеми JSON: %d (очікується %d)", ds.SchemaVersion, CurrentSchemaVersion,
 		)
 	}
 	if ds.Variant != ExpectedVariant {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, fmt.Errorf(
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, fmt.Errorf(
 			"невідповідний ідентифікатор варіанта: %q (очікується %q)", ds.Variant, ExpectedVariant,
 		)
 	}
 	if strings.TrimSpace(ds.Unit) == "" {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, errors.New("відсутня або порожня одиниця вимірювання (unit)")
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, errors.New("відсутня або порожня одиниця вимірювання (unit)")
 	}
 	if ds.Origin != ExpectedOrigin {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, fmt.Errorf(
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, fmt.Errorf(
 			"некоректне походження набору (origin): %q (очікується %q)", ds.Origin, ExpectedOrigin,
 		)
 	}
 	if strings.TrimSpace(ds.ObservedAt) == "" {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, errors.New("відсутній час отримання набору (observedAt)")
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, errors.New("відсутній час отримання набору (observedAt)")
 	}
 	observedTime, err := time.Parse(time.RFC3339, ds.ObservedAt)
 	if err != nil {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, fmt.Errorf("некоректний формат часу observedAt (очікується RFC 3339): %w", err)
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, fmt.Errorf("некоректний формат часу observedAt (очікується RFC 3339): %w", err)
 	}
 	if ds.Values == nil {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, errors.New("відсутнє обов'язкове поле values")
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, errors.New("відсутнє обов'язкове поле values")
 	}
 
-	series, err := analyzer.NewQuoteSeries(ds.Subject, ds.Values)
+	series, err := NewQuoteSeries(ds.Subject, ds.Values)
 	if err != nil {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, err
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, err
 	}
 
 	report, err := series.Analyze()
 	if err != nil {
-		return analyzer.QuoteSeries{}, analyzer.AnalysisReport{}, time.Time{}, err
+		return QuoteSeries{}, AnalysisReport{}, time.Time{}, err
 	}
 
 	return series, report, observedTime, nil

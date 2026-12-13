@@ -1,4 +1,4 @@
-package main
+package analyzer
 
 import (
 	"bytes"
@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"time"
-
-	"github.com/varshavskiyt-lang/currency-analyzer/analyzer"
 )
 
 //go:embed report.tmpl.html
@@ -58,17 +56,17 @@ type HTMLReportData struct {
 }
 
 // BuildHTMLReportData формує структуру представлення зі спільних результатів аналізу.
-func BuildHTMLReportData(ds DatasetFile, report analyzer.AnalysisReport, runMode string, generatedAt time.Time) HTMLReportData {
+func BuildHTMLReportData(ds DatasetFile, report AnalysisReport, runMode string, generatedAt time.Time) HTMLReportData {
 	seedText := "не задано (випадкова генерація)"
 	if ds.Seed != nil {
 		seedText = fmt.Sprintf("%d", *ds.Seed)
 	}
 
 	categoryRules := map[string]string{
-		analyzer.CategoryLow:      "курс < 0.900",
-		analyzer.CategoryBelowPar: "0.900 ≤ курс < 1.000",
-		analyzer.CategoryAbovePar: "1.000 ≤ курс < 1.200",
-		analyzer.CategoryHigh:     "курс ≥ 1.200",
+		CategoryLow:      "курс < 0.900",
+		CategoryBelowPar: "0.900 ≤ курс < 1.000",
+		CategoryAbovePar: "1.000 ≤ курс < 1.200",
+		CategoryHigh:     "курс ≥ 1.200",
 	}
 
 	categories := make([]HTMLCategoryRow, 0, len(report.Categories))

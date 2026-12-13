@@ -93,7 +93,7 @@ func TestOnlineSaveAndOfflineRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("не вдалося прочитати збережений JSON: %v", err)
 	}
-	var saved DatasetFile
+	var saved analyzer.DatasetFile
 	if err := json.Unmarshal(rawJSON, &saved); err != nil {
 		t.Fatalf("некоректний збережений JSON: %v", err)
 	}
@@ -194,12 +194,12 @@ func TestOfflineDefaultDatasetPath(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(origDir) }()
 
-	ds := NewDatasetFile("GBP/USD", []float64{1.21, 1.22, 1.23, 1.24, 1.25}, time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC), false, 0)
-	raw, err := MarshalDataset(ds)
+	ds := analyzer.NewDatasetFile("GBP/USD", []float64{1.21, 1.22, 1.23, 1.24, 1.25}, time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC), false, 0)
+	raw, err := analyzer.MarshalDataset(ds)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteNewFile("dataset.json", raw); err != nil {
+	if err := analyzer.WriteNewFile("dataset.json", raw); err != nil {
 		t.Fatal(err)
 	}
 
@@ -237,8 +237,8 @@ func TestOfflineMissingFileOrDirectory(t *testing.T) {
 
 // 6, 7, 8. Порожній файл, зламаний JSON, зайве поле, другий документ, чужа схема, > 1 MiB.
 func TestInvalidJSONAndValidation(t *testing.T) {
-	validDS := NewDatasetFile("EUR/USD", []float64{0.91, 0.92, 0.93, 0.94, 0.95}, time.Date(2026, 10, 5, 8, 0, 0, 0, time.UTC), false, 0)
-	validBytes, err := MarshalDataset(validDS)
+	validDS := analyzer.NewDatasetFile("EUR/USD", []float64{0.91, 0.92, 0.93, 0.94, 0.95}, time.Date(2026, 10, 5, 8, 0, 0, 0, time.UTC), false, 0)
+	validBytes, err := analyzer.MarshalDataset(validDS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,14 +256,14 @@ func TestInvalidJSONAndValidation(t *testing.T) {
 		"bad_timestamp":   strings.Replace(validStr, "\"2026-10-05T08:00:00Z\"", "\"05.10.2026\"", 1),
 		"negative_rate":   strings.Replace(validStr, "0.91", "-0.91", 1),
 		"too_few_values":  strings.Replace(validStr, "0.95", "", 1),
-		"over_1mib":       strings.Repeat(" ", MaxInputBytes+10),
+		"over_1mib":       strings.Repeat(" ", analyzer.MaxInputBytes+10),
 	}
 
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			ds, err := LoadDataset(strings.NewReader(raw))
+			ds, err := analyzer.LoadDataset(strings.NewReader(raw))
 			if err == nil {
-				_, _, _, err = ValidateAndAnalyze(ds)
+				_, _, _, err = analyzer.ValidateAndAnalyze(ds)
 			}
 			if err == nil {
 				t.Fatalf("випадок %q мав бути відхилений, але пройшов без помилки", name)
@@ -305,7 +305,7 @@ func TestCLIInvalidFlags(t *testing.T) {
 func TestNoOverwriteAndMissingParentDirectory(t *testing.T) {
 	dir := t.TempDir()
 	existingReport := filepath.Join(dir, "existing.html")
-	if err := WriteNewFile(existingReport, []byte("попередній вміст")); err != nil {
+	if err := analyzer.WriteNewFile(existingReport, []byte("попередній вміст")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -344,15 +344,15 @@ func TestNoOverwriteAndMissingParentDirectory(t *testing.T) {
 
 // 12. Пошкоджений шаблон або невідоме поле шаблону -> помилка рендерингу, неповний файл не створюється.
 func TestBrokenTemplateNoPartialOutput(t *testing.T) {
-	ds := NewDatasetFile("EUR/USD", []float64{0.91, 0.92, 0.93, 0.94, 0.95}, time.Now().UTC(), false, 0)
-	_, report, _, err := ValidateAndAnalyze(ds)
+	ds := analyzer.NewDatasetFile("EUR/USD", []float64{0.91, 0.92, 0.93, 0.94, 0.95}, time.Now().UTC(), false, 0)
+	_, report, _, err := analyzer.ValidateAndAnalyze(ds)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := BuildHTMLReportData(ds, report, modeOffline, time.Now().UTC())
+	data := analyzer.BuildHTMLReportData(ds, report, modeOffline, time.Now().UTC())
 
 	for _, badTemplate := range []string{"{{", "<html>{{.NonExistentField}}</html>"} {
-		htmlBytes, renderErr := RenderHTMLReportFromSource(badTemplate, data)
+		htmlBytes, renderErr := analyzer.RenderHTMLReportFromSource(badTemplate, data)
 		if renderErr == nil {
 			t.Fatalf("пошкоджений шаблон %q мав повернути помилку", badTemplate)
 		}
@@ -394,15 +394,15 @@ func TestHTMLCompletenessAndXSSEscaping(t *testing.T) {
 	maliciousSubject := "EUR/USD <script>document.title='НЕБЕЗПЕЧНО'</script> <b>Тест</b> & \"дані\""
 	// Усі 5 значень унікальні, категорія "Високий" (>= 1.200) має 0 елементів.
 	uniqueRates := []float64{0.85, 0.92, 0.98, 1.05, 1.15}
-	ds := NewDatasetFile(maliciousSubject, uniqueRates, time.Date(2026, 10, 15, 11, 0, 0, 0, time.UTC), false, 0)
+	ds := analyzer.NewDatasetFile(maliciousSubject, uniqueRates, time.Date(2026, 10, 15, 11, 0, 0, 0, time.UTC), false, 0)
 
-	_, report, _, err := ValidateAndAnalyze(ds)
+	_, report, _, err := analyzer.ValidateAndAnalyze(ds)
 	if err != nil {
 		t.Fatalf("валідація мала прийняти коректний набір: %v", err)
 	}
 
-	htmlData := BuildHTMLReportData(ds, report, modeOffline, time.Date(2026, 10, 15, 11, 5, 0, 0, time.UTC))
-	htmlBytes, err := RenderHTMLReport(htmlData)
+	htmlData := analyzer.BuildHTMLReportData(ds, report, modeOffline, time.Date(2026, 10, 15, 11, 5, 0, 0, time.UTC))
+	htmlBytes, err := analyzer.RenderHTMLReport(htmlData)
 	if err != nil {
 		t.Fatalf("помилка рендерингу шаблону: %v", err)
 	}

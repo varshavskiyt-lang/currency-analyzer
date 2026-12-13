@@ -219,9 +219,9 @@ func executeOnlineMode(
 	}
 
 	observedAt := deps.now().UTC()
-	ds := NewDatasetFile(trimmedSubject, rates, observedAt, hasSeed, seed)
+	ds := analyzer.NewDatasetFile(trimmedSubject, rates, observedAt, hasSeed, seed)
 
-	_, report, _, err := ValidateAndAnalyze(ds)
+	_, report, _, err := analyzer.ValidateAndAnalyze(ds)
 	if err != nil {
 		fmt.Fprintf(stderr, "Помилка валідації або аналізу: %v\n", err)
 		return 1
@@ -232,22 +232,22 @@ func executeOnlineMode(
 		htmlBytes []byte
 	)
 	if savePath != "" {
-		jsonBytes, err = MarshalDataset(ds)
+		jsonBytes, err = analyzer.MarshalDataset(ds)
 		if err != nil {
 			fmt.Fprintf(stderr, "Помилка підготовки JSON: %v\n", err)
 			return 1
 		}
 	}
 	if reportPath != "" {
-		htmlData := BuildHTMLReportData(ds, report, modeOnline, deps.now())
-		htmlBytes, err = RenderHTMLReport(htmlData)
+		htmlData := analyzer.BuildHTMLReportData(ds, report, modeOnline, deps.now())
+		htmlBytes, err = analyzer.RenderHTMLReport(htmlData)
 		if err != nil {
 			fmt.Fprintf(stderr, "Помилка підготовки HTML-звіту: %v\n", err)
 			return 1
 		}
 	}
 
-	if err := SaveOutputs(savePath, reportPath, jsonBytes, htmlBytes); err != nil {
+	if err := analyzer.SaveOutputs(savePath, reportPath, jsonBytes, htmlBytes); err != nil {
 		fmt.Fprintf(stderr, "Помилка збереження файлів: %v\n", err)
 		return 1
 	}
@@ -286,13 +286,13 @@ func executeOfflineMode(
 		return 1
 	}
 
-	ds, readErr := LoadDataset(f)
+	ds, readErr := analyzer.LoadDataset(f)
 	if err := errors.Join(readErr, f.Close()); err != nil {
 		fmt.Fprintf(stderr, "Помилка читання JSON-набору: %v\n", err)
 		return 1
 	}
 
-	_, report, _, err := ValidateAndAnalyze(ds)
+	_, report, _, err := analyzer.ValidateAndAnalyze(ds)
 	if err != nil {
 		fmt.Fprintf(stderr, "Помилка перевірки або аналізу даних із файлу: %v\n", err)
 		return 1
@@ -300,13 +300,13 @@ func executeOfflineMode(
 
 	var htmlBytes []byte
 	if reportPath != "" {
-		htmlData := BuildHTMLReportData(ds, report, modeOffline, deps.now())
-		htmlBytes, err = RenderHTMLReport(htmlData)
+		htmlData := analyzer.BuildHTMLReportData(ds, report, modeOffline, deps.now())
+		htmlBytes, err = analyzer.RenderHTMLReport(htmlData)
 		if err != nil {
 			fmt.Fprintf(stderr, "Помилка підготовки HTML-звіту: %v\n", err)
 			return 1
 		}
-		if err := SaveOutputs("", reportPath, nil, htmlBytes); err != nil {
+		if err := analyzer.SaveOutputs("", reportPath, nil, htmlBytes); err != nil {
 			fmt.Fprintf(stderr, "Помилка збереження HTML-звіту: %v\n", err)
 			return 1
 		}
