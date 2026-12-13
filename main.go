@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/compilyator/VNTU_GoLang/labs/Lab2Data/exchange"
@@ -16,14 +18,51 @@ import (
 
 const (
 	appName    = "currency-analyzer"
-	appVersion = "1.0.0"
+	appVersion = "0.4.0"
+
+	modeOnline       = "online"
+	modeOffline      = "offline"
+	defaultInputPath = "dataset.json"
 )
+
+// QuoteGenerator описує джерело генерації котирувань для режиму online.
+type QuoteGenerator interface {
+	Generate(count int, subject string) ([]float64, error)
+	GenerateWithSeed(count int, subject string, seed int64) ([]float64, error)
+}
+
+type labExchangeGenerator struct{}
+
+func (labExchangeGenerator) Generate(count int, subject string) ([]float64, error) {
+	return exchange.Generate(count, subject)
+}
+
+func (labExchangeGenerator) GenerateWithSeed(count int, subject string, seed int64) ([]float64, error) {
+	return exchange.GenerateWithSeed(count, subject, seed)
+}
+
+// appDeps дозволяє підміняти генератор і годинник у тестах.
+type appDeps struct {
+	generator QuoteGenerator
+	now       func() time.Time
+}
+
+func defaultDeps() appDeps {
+	return appDeps{
+		generator: labExchangeGenerator{},
+		now:       time.Now,
+	}
+}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWithDeps(args, stdout, stderr, defaultDeps())
+}
+
+func runWithDeps(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "Помилка: не вказано підкоманду. Доступні команди: analyze, help, version.")
 		fmt.Fprintf(stderr, "Використайте '%s help' для перегляду довідки.\n", appName)
@@ -38,20 +77,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "%s version %s\n", appName, appVersion)
 		return 0
 	case "analyze":
-		return runAnalyze(args[1:], stdout, stderr)
+		return runAnalyze(args[1:], stdout, stderr, deps)
 	default:
 		fmt.Fprintf(stderr, "Помилка: невідома підкоманда %q. Використайте '%s help' для довідки.\n", args[0], appName)
 		return 2
 	}
 }
 
-func runAnalyze(args []string, stdout, stderr io.Writer) int {
+func runAnalyze(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	fs := flag.NewFlagSet("analyze", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	count := fs.Int("count", 0, "Кількість значень для генерації (від 5 до 100, обов'язковий)")
-	subject := fs.String("subject", "", "Валютна пара для аналізу, наприклад EUR/USD (обов'язковий)")
-	seedRaw := fs.String("seed", "", "Необов'язкове зерно генератора (ціле число int64)")
+	mode := fs.String("mode", modeOnline, "Режим роботи: online або offline (типово online)")
+	count := fs.Int("count", 0, "Кількість значень для генерації від 5 до 100 (лише для online)")
+	subject := fs.String("subject", "", "Валютна пара для аналізу, наприклад EUR/USD (лише для online)")
+	seedRaw := fs.String("seed", "", "Необов'язкове зерно генератора int64 (лише для online)")
+	savePath := fs.String("save", "", "Шлях нового JSON-файлу для збереження набору (лише для online)")
+	inputPath := fs.String("input", defaultInputPath, "Шлях вхідного JSON-файлу (лише для offline, типово dataset.json)")
+	reportPath := fs.String("report", "", "Шлях нового HTML-файлу звіту")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -66,7 +109,68 @@ func runAnalyze(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	trimmedSubject := strings.TrimSpace(*subject)
+	// Фіксуємо, які саме прапорці користувач передав явно.
+	passed := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		passed[f.Name] = true
+	})
+
+	trimmedMode := strings.TrimSpace(*mode)
+	if trimmedMode != modeOnline && trimmedMode != modeOffline {
+		fmt.Fprintf(stderr, "Помилка: невідомий режим --mode %q (дозволено лише online або offline).\n", *mode)
+		return 2
+	}
+
+	// Перевірка порожніх явно переданих шляхів.
+	if passed["save"] && strings.TrimSpace(*savePath) == "" {
+		fmt.Fprintln(stderr, "Помилка: прапорець --save не може мати порожній шлях.")
+		return 2
+	}
+	if passed["input"] && strings.TrimSpace(*inputPath) == "" {
+		fmt.Fprintln(stderr, "Помилка: прапорець --input не може мати порожній шлях.")
+		return 2
+	}
+	if passed["report"] && strings.TrimSpace(*reportPath) == "" {
+		fmt.Fprintln(stderr, "Помилка: прапорець --report не може мати порожній шлях.")
+		return 2
+	}
+
+	cleanSave := strings.TrimSpace(*savePath)
+	cleanInput := strings.TrimSpace(*inputPath)
+	cleanReport := strings.TrimSpace(*reportPath)
+
+	if trimmedMode == modeOnline {
+		return executeOnlineMode(
+			passed, *count, *subject, *seedRaw, cleanSave, cleanReport, stdout, stderr, deps,
+		)
+	}
+
+	return executeOfflineMode(
+		passed, cleanInput, cleanReport, stdout, stderr, deps,
+	)
+}
+
+func executeOnlineMode(
+	passed map[string]bool,
+	count int,
+	rawSubject string,
+	rawSeed string,
+	savePath string,
+	reportPath string,
+	stdout, stderr io.Writer,
+	deps appDeps,
+) int {
+	if passed["input"] {
+		fmt.Fprintln(stderr, "Помилка: прапорець --input заборонений у режимі online.")
+		return 2
+	}
+
+	if savePath != "" && reportPath != "" && sameFilePath(savePath, reportPath) {
+		fmt.Fprintln(stderr, "Помилка: шляхи --save та --report не можуть вказувати на один і той самий файл.")
+		return 2
+	}
+
+	trimmedSubject := strings.TrimSpace(rawSubject)
 	if trimmedSubject == "" {
 		fmt.Fprintln(stderr, "Помилка: обов'язковий параметр --subject не задано або він порожній.")
 		return 2
@@ -76,12 +180,8 @@ func runAnalyze(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if *count < analyzer.MinRatesCount {
-		fmt.Fprintf(stderr, "Помилка: параметр --count має бути від %d до %d (отримано %d).\n", analyzer.MinRatesCount, analyzer.MaxRatesCount, *count)
-		return 2
-	}
-	if *count > analyzer.MaxRatesCount {
-		fmt.Fprintf(stderr, "Помилка: параметр --count має бути від %d до %d (отримано %d).\n", analyzer.MinRatesCount, analyzer.MaxRatesCount, *count)
+	if count < analyzer.MinRatesCount || count > analyzer.MaxRatesCount {
+		fmt.Fprintf(stderr, "Помилка: параметр --count має бути від %d до %d (отримано %d).\n", analyzer.MinRatesCount, analyzer.MaxRatesCount, count)
 		return 2
 	}
 
@@ -89,8 +189,12 @@ func runAnalyze(args []string, stdout, stderr io.Writer) int {
 		seed    int64
 		hasSeed bool
 	)
-	trimmedSeed := strings.TrimSpace(*seedRaw)
-	if trimmedSeed != "" {
+	trimmedSeed := strings.TrimSpace(rawSeed)
+	if passed["seed"] {
+		if trimmedSeed == "" {
+			fmt.Fprintln(stderr, "Помилка: прапорець --seed не може бути порожнім.")
+			return 2
+		}
 		parsedSeed, err := strconv.ParseInt(trimmedSeed, 10, 64)
 		if err != nil {
 			fmt.Fprintf(stderr, "Помилка: параметр --seed має бути цілим числом int64 (отримано %q).\n", trimmedSeed)
@@ -105,29 +209,127 @@ func runAnalyze(args []string, stdout, stderr io.Writer) int {
 		err   error
 	)
 	if hasSeed {
-		rates, err = exchange.GenerateWithSeed(*count, trimmedSubject, seed)
+		rates, err = deps.generator.GenerateWithSeed(count, trimmedSubject, seed)
 	} else {
-		rates, err = exchange.Generate(*count, trimmedSubject)
+		rates, err = deps.generator.Generate(count, trimmedSubject)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "Помилка генерації котирувань: %v\n", err)
 		return 1
 	}
 
-	series, err := analyzer.NewQuoteSeries(trimmedSubject, rates)
+	observedAt := deps.now().UTC()
+	ds := NewDatasetFile(trimmedSubject, rates, observedAt, hasSeed, seed)
+
+	_, report, _, err := ValidateAndAnalyze(ds)
 	if err != nil {
-		fmt.Fprintf(stderr, "Помилка валідації серії: %v\n", err)
+		fmt.Fprintf(stderr, "Помилка валідації або аналізу: %v\n", err)
 		return 1
 	}
 
-	report, err := series.Analyze()
-	if err != nil {
-		fmt.Fprintf(stderr, "Помилка аналізу: %v\n", err)
+	var (
+		jsonBytes []byte
+		htmlBytes []byte
+	)
+	if savePath != "" {
+		jsonBytes, err = MarshalDataset(ds)
+		if err != nil {
+			fmt.Fprintf(stderr, "Помилка підготовки JSON: %v\n", err)
+			return 1
+		}
+	}
+	if reportPath != "" {
+		htmlData := BuildHTMLReportData(ds, report, modeOnline, deps.now())
+		htmlBytes, err = RenderHTMLReport(htmlData)
+		if err != nil {
+			fmt.Fprintf(stderr, "Помилка підготовки HTML-звіту: %v\n", err)
+			return 1
+		}
+	}
+
+	if err := SaveOutputs(savePath, reportPath, jsonBytes, htmlBytes); err != nil {
+		fmt.Fprintf(stderr, "Помилка збереження файлів: %v\n", err)
 		return 1
 	}
 
-	printReport(stdout, report, rates, hasSeed, seed)
+	printReport(stdout, report, ds.Values, hasSeed, seed)
+	if savePath != "" {
+		fmt.Fprintf(stdout, "\nНабір даних збережено у JSON: %s\n", savePath)
+	}
+	if reportPath != "" {
+		fmt.Fprintf(stdout, "HTML-звіт сформовано: %s\n", reportPath)
+	}
 	return 0
+}
+
+func executeOfflineMode(
+	passed map[string]bool,
+	inputPath string,
+	reportPath string,
+	stdout, stderr io.Writer,
+	deps appDeps,
+) int {
+	for _, forbidden := range []string{"count", "subject", "seed", "save"} {
+		if passed[forbidden] {
+			fmt.Fprintf(stderr, "Помилка: прапорець --%s заборонений у режимі offline.\n", forbidden)
+			return 2
+		}
+	}
+	if reportPath != "" && sameFilePath(inputPath, reportPath) {
+		fmt.Fprintln(stderr, "Помилка: вхідний файл --input та вихідний звіт --report не можуть збігатися.")
+		return 2
+	}
+
+	f, err := os.Open(inputPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "Помилка відкриття вхідного файлу %q: %v\n", inputPath, err)
+		return 1
+	}
+
+	ds, readErr := LoadDataset(f)
+	if err := errors.Join(readErr, f.Close()); err != nil {
+		fmt.Fprintf(stderr, "Помилка читання JSON-набору: %v\n", err)
+		return 1
+	}
+
+	_, report, _, err := ValidateAndAnalyze(ds)
+	if err != nil {
+		fmt.Fprintf(stderr, "Помилка перевірки або аналізу даних із файлу: %v\n", err)
+		return 1
+	}
+
+	var htmlBytes []byte
+	if reportPath != "" {
+		htmlData := BuildHTMLReportData(ds, report, modeOffline, deps.now())
+		htmlBytes, err = RenderHTMLReport(htmlData)
+		if err != nil {
+			fmt.Fprintf(stderr, "Помилка підготовки HTML-звіту: %v\n", err)
+			return 1
+		}
+		if err := SaveOutputs("", reportPath, nil, htmlBytes); err != nil {
+			fmt.Fprintf(stderr, "Помилка збереження HTML-звіту: %v\n", err)
+			return 1
+		}
+	}
+
+	var (
+		seed    int64
+		hasSeed bool
+	)
+	if ds.Seed != nil {
+		seed = *ds.Seed
+		hasSeed = true
+	}
+
+	printReport(stdout, report, ds.Values, hasSeed, seed)
+	if reportPath != "" {
+		fmt.Fprintf(stdout, "\nHTML-звіт сформовано: %s\n", reportPath)
+	}
+	return 0
+}
+
+func sameFilePath(a, b string) bool {
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 func printReport(w io.Writer, report analyzer.AnalysisReport, rates []float64, hasSeed bool, seed int64) {
@@ -140,7 +342,7 @@ func printReport(w io.Writer, report analyzer.AnalysisReport, rates []float64, h
 	items := buildQuoteItems(fmt.Sprint(report.Pair), rates)
 	fmt.Fprintln(w, "Згенеровані значення:")
 	for _, item := range items {
-		fmt.Fprintln(w, " ", formatQuoteItem(item))
+		fmt.Fprintln(w, "  ", formatQuoteItem(item))
 	}
 	fmt.Fprintf(w, "Мінімум: %.3f\n", report.Min)
 	fmt.Fprintf(w, "Максимум: %.3f\n", report.Max)
@@ -164,40 +366,39 @@ func printReport(w io.Writer, report analyzer.AnalysisReport, rates []float64, h
 	fmt.Fprintf(w, "Динаміка котирувань: [%s]\n", strings.Join(report.Trends, " "))
 }
 
-func formatRates(rates []float64) string {
-	parts := make([]string, len(rates))
-	for i, v := range rates {
-		parts[i] = fmt.Sprintf("%.3f", v)
-	}
-	return "[" + strings.Join(parts, " ") + "]"
-}
-
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, "Використання:\n  %s <підкоманда> [прапорці]\n\n", appName)
+	fmt.Fprintf(w, "%s — CLI-утиліта для аналізу серій валютних котирувань у режимах online та offline.\n\n", appName)
+	fmt.Fprintln(w, "Використання:")
+	fmt.Fprintf(w, "  %s <підкоманда> [прапорці]\n\n", appName)
 	fmt.Fprintln(w, "Підкоманди:")
-	fmt.Fprintln(w, "  analyze   Згенерувати та проаналізувати серію котирувань валютної пари")
+	fmt.Fprintln(w, "  analyze   Згенерувати або завантажити з JSON серію котирувань, виконати аналіз і сформувати HTML-звіт")
 	fmt.Fprintln(w, "  help      Показати цю довідку")
 	fmt.Fprintln(w, "  version   Показати версію програми")
 	fmt.Fprintln(w, "\nПриклади:")
-	fmt.Fprintf(w, "  %s analyze --count 10 --subject \"EUR/USD\"\n", appName)
-	fmt.Fprintf(w, "  %s analyze --count 5 --subject \"EUR/USD\" --seed 12345\n", appName)
+	fmt.Fprintf(w, "  %s analyze --count 10 --subject \"EUR/USD\" --seed 42\n", appName)
+	fmt.Fprintf(w, "  %s analyze --mode online --count 10 --subject \"EUR/USD\" --seed 42 --save dataset.json\n", appName)
+	fmt.Fprintf(w, "  %s analyze --mode offline --input dataset.json --report report.html\n", appName)
 }
 
 func printAnalyzeUsage(w io.Writer) {
-	fmt.Fprintf(w, "Використання:\n  %s analyze --count <5..100> --subject <пара> [--seed <int64>]\n\n", appName)
+	fmt.Fprintf(w, "Використання:\n  %s analyze [--mode online|offline] [прапорці]\n\n", appName)
 	fmt.Fprintln(w, "Прапорці:")
-	fmt.Fprintln(w, "  --count     Кількість значень для генерації від 5 до 100 (обов'язковий)")
-	fmt.Fprintln(w, "  --subject   Назва валютної пари, наприклад EUR/USD (обов'язковий)")
-	fmt.Fprintln(w, "  --seed      Ціле число int64 для відтворюваної генерації (необов'язковий)")
+	fmt.Fprintln(w, "  --mode      Режим роботи: online (типово) або offline")
+	fmt.Fprintln(w, "  --count     Кількість значень для генерації від 5 до 100 (обов'язковий у online)")
+	fmt.Fprintln(w, "  --subject   Назва валютної пари, наприклад EUR/USD (обов'язковий у online)")
+	fmt.Fprintln(w, "  --seed      Ціле число int64 для відтворюваної генерації (необов'язковий у online)")
+	fmt.Fprintln(w, "  --save      Шлях нового JSON-файлу для збереження набору; перезапис заборонено (online)")
+	fmt.Fprintln(w, "  --input     Шлях вхідного JSON-файлу; типово dataset.json (offline)")
+	fmt.Fprintln(w, "  --report    Шлях нового HTML-файлу звіту; перезапис заборонено (online та offline)")
 }
 
-// 1. Спеціальна структура для виводу: назва елемента та сам курс
+// QuoteItem зберігає назву елемента з номером та числове значення курсу.
 type QuoteItem struct {
 	Name string
 	Rate float64
 }
 
-// 2. Функція, яка перетворює масив чисел у масив об'єктів QuoteItem
+// buildQuoteItems перетворює зріз числових курсів у зріз структур QuoteItem.
 func buildQuoteItems(subject string, values []float64) []QuoteItem {
 	items := make([]QuoteItem, 0, len(values))
 	for i, val := range values {
@@ -209,7 +410,7 @@ func buildQuoteItems(subject string, values []float64) []QuoteItem {
 	return items
 }
 
-// 3. Функція, яка отримує один об'єкт QuoteItem і перетворює його в рядок
+// formatQuoteItem форматує один об'єкт QuoteItem у рядок вигляду "EUR/USD #1: 0.9800".
 func formatQuoteItem(item QuoteItem) string {
 	return fmt.Sprintf("%s: %.4f", item.Name, item.Rate)
 }
