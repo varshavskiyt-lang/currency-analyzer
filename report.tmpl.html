@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.ReportTitle}} — {{.Subject}}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      color: #1e293b;
+      background: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 32px;
+      border-radius: 10px;
+      border-top: 6px solid #0f4c81;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    .eyebrow {
+      margin: 0;
+      color: #0369a1;
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 8px 0 6px;
+      font-size: clamp(1.5rem, 3.5vw, 2.1rem);
+      color: #0f172a;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      margin: 28px 0 12px;
+      font-size: 1.2rem;
+      color: #0f172a;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 6px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 20px;
+      margin-top: 14px;
+      padding: 14px 16px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      color: #334155;
+    }
+    .meta-item strong { color: #0f172a; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin: 22px 0;
+    }
+    .card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .card-label {
+      font-size: 0.84rem;
+      color: #475569;
+    }
+    .card-value {
+      display: block;
+      margin-top: 6px;
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: #0f4c81;
+      font-variant-numeric: tabular-nums;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    th {
+      background: #0f4c81;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    tr:nth-child(even) td { background: #f8fafc; }
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .badge-zero { color: #64748b; }
+    .badge-active { color: #0f4c81; font-weight: 700; }
+    .note-box {
+      background: #f8fafc;
+      border-left: 4px solid #0369a1;
+      padding: 12px 16px;
+      border-radius: 4px;
+      font-size: 0.92rem;
+      color: #334155;
+    }
+    .note-box ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.88rem;
+      color: #475569;
+    }
+    button {
+      background: #0369a1;
+      color: #ffffff;
+      border: 0;
+      padding: 10px 16px;
+      border-radius: 6px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:focus-visible {
+      outline: 3px solid #0f4c81;
+      outline-offset: 2px;
+    }
+    @media (max-width: 760px) {
+      main { padding: 20px 16px; }
+      .meta-grid { grid-template-columns: 1fr; }
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+main { box-shadow: none; border-top: 0; padding: 0; }
+      button { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">{{.VariantName}} • Навчальний HTML-звіт</p>
+      <h1>{{.ReportTitle}}: {{.Subject}}</h1>
+      <div class="meta-grid">
+        <div class="meta-item"><strong>Походження набору:</strong> {{.Origin}}</div>
+        <div class="meta-item"><strong>Режим запуску:</strong> {{.RunMode}}</div>
+        <div class="meta-item"><strong>Час отримання даних:</strong> {{.ObservedAt}}</div>
+        <div class="meta-item"><strong>Час формування звіту:</strong> {{.GeneratedAt}}</div>
+        <div class="meta-item"><strong>Одиниця вимірювання:</strong> {{.Unit}}</div>
+        <div class="meta-item"><strong>Зерно генератора (seed):</strong> {{.SeedText}}</div>
+      </div>
+    </header>
+
+    <section aria-label="Основні статистичні показники">
+      <h2>Зведені показники</h2>
+      <div class="cards">
+        <div class="card">
+          <span class="card-label">Кількість</span>
+          <strong class="card-value">{{.Count}}</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">Мінімум</span>
+          <strong class="card-value">{{printf "%.3f" .Min}}</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">Максимум</span>
+          <strong class="card-value">{{printf "%.3f" .Max}}</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">Сума</span>
+          <strong class="card-value">{{printf "%.3f" .Sum}}</strong>
+        </div>
+        <div class="card">
+          <span class="card-label">Середнє</span>
+          <strong class="card-value">{{printf "%.3f" .Average}}</strong>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Розподіл за категоріями</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Категорія</th>
+              <th scope="col">Діапазон значень</th>
+              <th scope="col" class="num">Кількість</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Categories}}
+            <tr>
+              <td>{{.Name}}</td>
+              <td>{{.Rule}}</td>
+              <td class="num {{if eq .Count 0}}badge-zero{{else}}badge-active{{end}}">{{.Count}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Повторювані значення</h2>
+      {{if .HasRepeats}}
+      <p>Загальна кількість зайвих дублікатів у наборі: <strong>{{.TotalDuplicates}}</strong>.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Значення курсу ({{.Unit}})</th>
+              <th scope="col" class="num">Частота появи</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Repeats}}
+            <tr>
+              <td>{{printf "%.3f" .Value}}</td>
+              <td class="num">{{.Frequency}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <p class="note-box">Повторів у наборі не виявлено (усі значення унікальні).</p>
+      {{end}}
+    </section>
+
+    <section>
+      <h2>Вихідний набір котирувань</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Позиція</th>
+              <th scope="col">Елемент</th>
+              <th scope="col" class="num">Значення ({{.Unit}})</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Quotes}}
+            <tr>
+              <td>{{.Position}}</td>
+              <td>{{.Label}}</td>
+              <td class="num">{{printf "%.4f" .Value}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+<section>
+      <h2>Пояснення показників та правила округлення</h2>
+      <div class="note-box">
+        <ul>
+          <li><strong>Первинні дані та точність:</strong> у JSON зберігаються сирі значення <code>float64</code> без попереднього округлення. У таблиці котирувань значення відображаються з точністю до 4 знаків після крапки (<code>%.4f</code>), а зведені показники (мінімум, максимум, сума, середнє, повтори) — до 3 знаків (<code>%.3f</code>), що повністю збігається з консольним виводом.</li>
+          <li><strong>Походження та режим:</strong> походження набору (<code>{{.Origin}}</code>) і час отримання даних (<code>{{.ObservedAt}}</code>) фіксують момент створення вибірки й не змінюються під час офлайн-аналізу.</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      <span>Сформовано утилітою {{.VariantName}} (версія схеми {{.SchemaVersion}}).</span>
+      <button type="button" id="print-report" hidden>Друкувати звіт</button>
+    </footer>
+  </main>
+  <script>
+    const printBtn = document.getElementById('print-report');
+    if (printBtn) {
+      printBtn.hidden = false;
+      printBtn.addEventListener('click', () => window.print());
+    }
+  </script>
+</body>
+</html>
