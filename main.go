@@ -76,6 +76,8 @@ func runWithDeps(args []string, stdout, stderr io.Writer, deps appDeps) int {
 	case "version", "-v", "--version":
 		fmt.Fprintf(stdout, "%s version %s\n", appName, appVersion)
 		return 0
+	case "compare":
+		return runCompare(args[1:], stdout, stderr)
 	case "analyze":
 		return runAnalyze(args[1:], stdout, stderr, deps)
 	default:
@@ -413,4 +415,84 @@ func buildQuoteItems(subject string, values []float64) []QuoteItem {
 // formatQuoteItem форматує один об'єкт QuoteItem у рядок вигляду "EUR/USD #1: 0.9800".
 func formatQuoteItem(item QuoteItem) string {
 	return fmt.Sprintf("%s: %.4f", item.Name, item.Rate)
+}
+
+func runCompare(args []string, stdout, stderr io.Writer) int {
+	var fs = flag.NewFlagSet("compare", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var firstPath = fs.String("first", "", "first JSON")
+	var secondPath = fs.String("second", "", "second JSON")
+	var outputPath = fs.String("output", "", "output JSON")
+	var err = fs.Parse(args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(stdout, "Usage: currency-analyzer compare --first <a.json> --second <b.json> --output <out.json>")
+			return 0
+		}
+		return 2
+	}
+	var p1 = strings.TrimSpace(*firstPath)
+	var p2 = strings.TrimSpace(*secondPath)
+	var pOut = strings.TrimSpace(*outputPath)
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "Error: unexpected args")
+		return 2
+	}
+	if p1 == "" {
+		fmt.Fprintln(stderr, "Error: --first required")
+		return 2
+	}
+	if p2 == "" {
+		fmt.Fprintln(stderr, "Error: --second required")
+		return 2
+	}
+	if pOut == "" {
+		fmt.Fprintln(stderr, "Error: --output required")
+		return 2
+	}
+	var f1 *os.File
+	f1, err = os.Open(p1)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	defer f1.Close()
+	var ds1 analyzer.DatasetFile
+	ds1, err = analyzer.LoadDataset(f1)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	var f2 *os.File
+	f2, err = os.Open(p2)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	defer f2.Close()
+	var ds2 analyzer.DatasetFile
+	ds2, err = analyzer.LoadDataset(f2)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	var rep analyzer.ComparisonReport
+	rep, err = analyzer.CompareDatasets(ds1, ds2, time.Now())
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	var outBytes []byte
+	outBytes, err = analyzer.MarshalComparison(rep)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	err = analyzer.WriteNewFile(pOut, outBytes)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "Compared %d pairs (%s vs %s): greater=%d, less=%d, equal=%d -> %s\n", rep.ComparedCount, rep.FirstSubject, rep.SecondSubject, rep.Summary.GreaterCount, rep.Summary.LessCount, rep.Summary.EqualCount, pOut)
+	return 0
 }

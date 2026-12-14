@@ -89,7 +89,7 @@ func LoadDataset(r io.Reader) (DatasetFile, error) {
 	return ds, nil
 }
 
-// ValidateAndAnalyze перевіряє предметні обмеження завантаженого набору та виконує повторний аналіз через пакет 
+// ValidateAndAnalyze перевіряє предметні обмеження завантаженого набору та виконує повторний аналіз через пакет
 func ValidateAndAnalyze(ds DatasetFile) (QuoteSeries, AnalysisReport, time.Time, error) {
 	if ds.SchemaVersion != CurrentSchemaVersion {
 		return QuoteSeries{}, AnalysisReport{}, time.Time{}, fmt.Errorf(
